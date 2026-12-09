@@ -25,6 +25,20 @@ private:
     string mensajeEstado;
     Rectangle botonReiniciar;
     Rectangle botonPista;
+    // --- Variables para Menu, Nombres y CPU ---
+    bool enMenu;
+    bool contraCPU;
+    float tiempoEsperaCPU;
+    string textoNombre1;
+    string textoNombre2;
+    int cajaActiva; // 1 = escribiendo nombre 1, 2 = escribiendo nombre 2
+
+    Rectangle botonMenu;
+    Rectangle botonModo2J;
+    Rectangle botonModoCPU;
+    Rectangle cajaNombre1;
+    Rectangle cajaNombre2;
+    Rectangle botonEmpezar;
 
     // Variables solo para efectos visuales y animacion de volteo
     int tableroAnterior[8][8];
@@ -545,7 +559,7 @@ private:
         dibujarSombraFicha(cx, 27, 11, ang, elev, 1.0f);
         dibujarCuerpoFicha(cx, 27, 11, ang, turnoAnteriorVisual, turnoVisto, elev, 1.0f);
 
-        const char* txt = (turnoActual == 1 ? "Turno: NEGRAS" : "Turno: BLANCAS");
+        const char* txt = TextFormat("Turno: %s", (turnoActual == 1 ? jugadorNegro.getNombre().c_str() : jugadorBlanco.getNombre().c_str()));
         int w = MeasureText(txt, 15);
         textoConSombra(txt, (int)(cx - w / 2), 45, 15, Color{215, 222, 235, 255});
     }
@@ -613,9 +627,142 @@ private:
             }
         }
     }
+    // Ejecuta una jugada (la usa tanto el humano al hacer clic como la CPU)
+    void ejecutarJugada(int fila, int columna) {
+        guardarEstadoParaAnimacion();
 
+        if (tablero.hacerMovimiento(fila, columna, turnoActual)) {
+            ultimaFilaJugada = fila;
+            ultimaColumnaJugada = columna;
+            activarAnimacionesDeCambio();
+
+            mostrarPista = false;
+            tiempoEsperaCPU = 0.0f;
+            actualizarPuntajes();
+
+            int colorRival = (turnoActual == 1) ? 2 : 1;
+
+            tablero.calcularMovimientosValidos(colorRival);
+            if (tablero.getCantidadMovimientos() > 0) {
+                turnoActual = colorRival;
+                mensajeEstado = "";
+            } else {
+                tablero.calcularMovimientosValidos(turnoActual);
+                if (tablero.getCantidadMovimientos() > 0) {
+                    string nombreRival = (colorRival == 1) ? jugadorNegro.getNombre() : jugadorBlanco.getNombre();
+                    string nombreActual = (turnoActual == 1) ? jugadorNegro.getNombre() : jugadorBlanco.getNombre();
+                    mensajeEstado = nombreRival + " pasa! Repite " + nombreActual;
+                } else {
+                    juegoTerminado = true;
+                    mensajeEstado = "Fin de la partida.";
+                }
+            }
+        }
+    }
+
+    void actualizarMenu() {
+        Vector2 mouse = GetMousePosition();
+
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            // Elegir modo de juego
+            if (CheckCollisionPointRec(mouse, botonModo2J)) {
+                contraCPU = false;
+                if (textoNombre2 == "CPU") textoNombre2 = "Blancas";
+            } else if (CheckCollisionPointRec(mouse, botonModoCPU)) {
+                contraCPU = true;
+                textoNombre2 = "CPU";
+                if (cajaActiva == 2) cajaActiva = 1;
+            }
+            // Seleccionar caja de texto para escribir nombre
+            else if (CheckCollisionPointRec(mouse, cajaNombre1)) {
+                cajaActiva = 1;
+            } else if (!contraCPU && CheckCollisionPointRec(mouse, cajaNombre2)) {
+                cajaActiva = 2;
+            }
+            // Boton Jugar
+            else if (CheckCollisionPointRec(mouse, botonEmpezar)) {
+                string nombre1 = textoNombre1.empty() ? "Negras" : textoNombre1;
+                string nombre2 = contraCPU ? "CPU" : (textoNombre2.empty() ? "Blancas" : textoNombre2);
+                jugadorNegro.configurar(nombre1, 1);
+                jugadorBlanco.configurar(nombre2, 2);
+                enMenu = false;
+                reiniciar();
+                return;
+            } else {
+                cajaActiva = 0;
+            }
+        }
+
+        // Escribir letras con el teclado en la caja seleccionada
+        if (cajaActiva == 1 || (cajaActiva == 2 && !contraCPU)) {
+            string& textoActual = (cajaActiva == 1) ? textoNombre1 : textoNombre2;
+
+            int tecla = GetCharPressed();
+            while (tecla > 0) {
+                if (tecla >= 32 && tecla <= 125 && textoActual.length() < 12) {
+                    textoActual += (char)tecla;
+                }
+                tecla = GetCharPressed();
+            }
+
+            if (IsKeyPressed(KEY_BACKSPACE) && !textoActual.empty()) {
+                textoActual.pop_back();
+            }
+        }
+    }
+
+    void dibujarMenu(Vector2 mouse) {
+        Color dorado = Color{240, 195, 70, 255};
+        float centroX = anchoVentana / 2.0f;
+
+        // Titulo
+        const char* titulo = "OTHELLO";
+        int anchoTitulo = MeasureText(titulo, 52);
+        textoConSombra(titulo, (int)(centroX - anchoTitulo / 2), 70, 52, dorado);
+
+        const char* subtitulo = "Proyecto Final - Programacion I";
+        int anchoSub = MeasureText(subtitulo, 18);
+        DrawText(subtitulo, (int)(centroX - anchoSub / 2), 130, 18, Color{180, 190, 210, 255});
+
+        // Tarjeta central del menu
+        Rectangle panel = { centroX - 210, 180, 420, 420 };
+        DrawRectangleRounded(Rectangle{panel.x - 4, panel.y + 4, panel.width + 8, panel.height + 8}, 0.08f, 10, conAlfa(BLACK, 0.45f));
+        DrawRectangleRounded(panel, 0.08f, 10, Color{34, 40, 52, 255});
+        DrawRectangleRoundedLinesEx(panel, 0.08f, 10, 2, conAlfa(dorado, 0.45f));
+
+        // Selector de modo
+        DrawText("Modo de juego:", (int)panel.x + 35, (int)panel.y + 28, 18, RAYWHITE);
+        dibujarBoton(botonModo2J, "2 Jugadores",
+                     !contraCPU ? Color{38, 130, 82, 255} : Color{58, 65, 80, 255},
+                     !contraCPU ? Color{48, 155, 98, 255} : Color{75, 84, 102, 255}, mouse);
+        dibujarBoton(botonModoCPU, "Contra CPU",
+                     contraCPU ? Color{38, 130, 82, 255} : Color{58, 65, 80, 255},
+                     contraCPU ? Color{48, 155, 98, 255} : Color{75, 84, 102, 255}, mouse);
+
+        // Caja Nombre Jugador 1 (Negras)
+        DrawText("Jugador 1 (Negras):", (int)cajaNombre1.x, (int)cajaNombre1.y - 24, 16, Color{210, 218, 230, 255});
+        DrawRectangleRounded(cajaNombre1, 0.25f, 8, Color{22, 26, 35, 255});
+        DrawRectangleRoundedLinesEx(cajaNombre1, 0.25f, 8, 2, (cajaActiva == 1) ? dorado : Color{90, 100, 120, 255});
+        string texto1Mostrar = textoNombre1 + ((cajaActiva == 1 && ((int)(tiempoVisual * 2) % 2 == 0)) ? "_" : "");
+        DrawText(texto1Mostrar.c_str(), (int)cajaNombre1.x + 12, (int)cajaNombre1.y + 11, 20, RAYWHITE);
+
+        // Caja Nombre Jugador 2 (Blancas o CPU)
+        DrawText(contraCPU ? "Jugador 2 (Robot):" : "Jugador 2 (Blancas):", (int)cajaNombre2.x, (int)cajaNombre2.y - 24, 16, Color{210, 218, 230, 255});
+        DrawRectangleRounded(cajaNombre2, 0.25f, 8, contraCPU ? Color{30, 34, 42, 255} : Color{22, 26, 35, 255});
+        DrawRectangleRoundedLinesEx(cajaNombre2, 0.25f, 8, 2, (cajaActiva == 2) ? dorado : Color{90, 100, 120, 255});
+        string texto2Mostrar = textoNombre2 + ((cajaActiva == 2 && !contraCPU && ((int)(tiempoVisual * 2) % 2 == 0)) ? "_" : "");
+        DrawText(texto2Mostrar.c_str(), (int)cajaNombre2.x + 12, (int)cajaNombre2.y + 11, 20, contraCPU ? GRAY : RAYWHITE);
+
+        // Boton Empezar
+        dibujarBoton(botonEmpezar, "JUGAR", Color{38, 105, 195, 255}, Color{58, 130, 225, 255}, mouse);
+    }
     void actualizar() {
-        actualizarEfectos(); // NUEVO: solo efectos visuales (no cambia el juego)
+        actualizarEfectos();
+
+        if (enMenu) {
+            actualizarMenu();
+            return;
+        }
 
         // Avanzar animaciones de giro de las fichas
         float delta = GetFrameTime();
@@ -630,16 +777,39 @@ private:
             }
         }
 
+        // Clics en botones de navegacion (funcionan en cualquier momento)
         if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
             Vector2 posicionMouse = GetMousePosition();
 
-            // 1. Clic en boton Reiniciar
+            if (CheckCollisionPointRec(posicionMouse, botonMenu)) {
+                enMenu = true;
+                return;
+            }
             if (CheckCollisionPointRec(posicionMouse, botonReiniciar)) {
                 reiniciar();
                 return;
             }
+        }
 
-            // 2. Clic en boton Pista
+        // --- TURNO DE LA CPU (usa la mejor jugada ordenada por Burbuja) ---
+        if (!juegoTerminado && contraCPU && turnoActual == 2) {
+            tiempoEsperaCPU += delta;
+            if (tiempoEsperaCPU >= 0.75f) {
+                tiempoEsperaCPU = 0.0f;
+                int mejorFila = tablero.getMejorFila();
+                int mejorColumna = tablero.getMejorColumna();
+                if (mejorFila != -1 && mejorColumna != -1) {
+                    ejecutarJugada(mejorFila, mejorColumna);
+                }
+            }
+            return; // Mientras la CPU piensa, bloqueamos clics en el tablero
+        }
+
+        // --- TURNO DEL HUMANO ---
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            Vector2 posicionMouse = GetMousePosition();
+
+            // Clic en boton Pista
             if (!juegoTerminado && CheckCollisionPointRec(posicionMouse, botonPista)) {
                 if (tablero.getCantidadMovimientos() > 0) {
                     mostrarPista = true;
@@ -648,7 +818,7 @@ private:
                 return;
             }
 
-            // 3. Clic dentro del tablero
+            // Clic dentro del tablero
             int inicioX = bordeMadera;
             int inicioY = margenSuperior;
 
@@ -658,34 +828,7 @@ private:
 
                 int columna = ((int)posicionMouse.x - inicioX) / tamanoCelda;
                 int fila = ((int)posicionMouse.y - inicioY) / tamanoCelda;
-
-                guardarEstadoParaAnimacion();
-
-                if (tablero.hacerMovimiento(fila, columna, turnoActual)) {
-                    ultimaFilaJugada = fila;
-                    ultimaColumnaJugada = columna;
-                    activarAnimacionesDeCambio();
-
-                    mostrarPista = false;
-                    actualizarPuntajes();
-
-                    int colorRival = (turnoActual == 1) ? 2 : 1;
-
-                    tablero.calcularMovimientosValidos(colorRival);
-                    if (tablero.getCantidadMovimientos() > 0) {
-                        turnoActual = colorRival;
-                        mensajeEstado = "";
-                    } else {
-                        tablero.calcularMovimientosValidos(turnoActual);
-                        if (tablero.getCantidadMovimientos() > 0) {
-                            if (colorRival == 1) mensajeEstado = "Negras pasan! Repiten Blancas.";
-                            else mensajeEstado = "Blancas pasan! Repiten Negras.";
-                        } else {
-                            juegoTerminado = true;
-                            mensajeEstado = "Fin de la partida.";
-                        }
-                    }
-                }
+                ejecutarJugada(fila, columna);
             }
         }
     }
@@ -699,12 +842,17 @@ private:
         BeginDrawing();
         ClearBackground(Color{18, 21, 28, 255});
         dibujarFondo();
+        if (enMenu) {
+             dibujarMenu(mouse);
+            EndDrawing();
+            return;
+        }
 
         // --- TARJETAS DE JUGADORES ---
         Rectangle tarjetaNegras = { 24, 14, 165, 50 };
         Rectangle tarjetaBlancas = { (float)(anchoVentana - 189), 14, 165, 50 };
-        dibujarTarjeta(tarjetaNegras, 1, "NEGRAS", puntajeVisualNegro, !juegoTerminado && turnoActual == 1);
-        dibujarTarjeta(tarjetaBlancas, 2, "BLANCAS", puntajeVisualBlanco, !juegoTerminado && turnoActual == 2);
+        dibujarTarjeta(tarjetaNegras, 1, jugadorNegro.getNombre().c_str(), puntajeVisualNegro, !juegoTerminado && turnoActual == 1);
+        dibujarTarjeta(tarjetaBlancas, 2, jugadorBlanco.getNombre().c_str(), puntajeVisualBlanco, !juegoTerminado && turnoActual == 2);
         dibujarBarraPuntaje();
 
         // --- INDICADOR DE TURNO EN EL CENTRO ---
@@ -865,7 +1013,9 @@ private:
         }
 
         // --- MENSAJE Y BOTONES ---
+        
         dibujarMensaje();
+        dibujarBoton(botonMenu, "Menu", Color{75, 82, 98, 255}, Color{98, 108, 128, 255}, mouse);
         dibujarBoton(botonPista, "Pista", Color{38, 105, 195, 255}, Color{58, 130, 225, 255}, mouse);
         dibujarBoton(botonReiniciar, "Reiniciar", Color{175, 52, 62, 255}, Color{205, 72, 82, 255}, mouse);
 
@@ -898,10 +1048,11 @@ private:
                 int puntosNegras = jugadorNegro.getPuntaje();
                 int puntosBlancas = jugadorBlanco.getPuntaje();
 
-                const char* tituloGanador = "EMPATE!";
+                string textoGanador = "EMPATE!";
                 int ganador = 0;
-                if (puntosNegras > puntosBlancas) { tituloGanador = "GANAN LAS NEGRAS!"; ganador = 1; }
-                else if (puntosBlancas > puntosNegras) { tituloGanador = "GANAN LAS BLANCAS!"; ganador = 2; }
+                if (puntosNegras > puntosBlancas) { textoGanador = "GANA " + jugadorNegro.getNombre() + "!"; ganador = 1; }
+                else if (puntosBlancas > puntosNegras) { textoGanador = "GANA " + jugadorBlanco.getNombre() + "!"; ganador = 2; }
+                const char* tituloGanador = textoGanador.c_str();
 
                 float arriba = centro.y - 118.0f;
 
@@ -973,8 +1124,23 @@ public:
         // --- Original ---
         jugadorNegro.configurar("Negras", 1);
         jugadorBlanco.configurar("Blancas", 2);
-        botonPista = { (float)(anchoVentana - 230), 75, 95, 30 };
-        botonReiniciar = { (float)(anchoVentana - 125), 75, 100, 30 };
+        enMenu = true;
+     contraCPU = false;
+     tiempoEsperaCPU = 0.0f;
+     textoNombre1 = "Jugador 1";
+     textoNombre2 = "Jugador 2";
+     cajaActiva = 1;
+
+     float centroX = anchoVentana / 2.0f;
+     botonModo2J  = { centroX - 175, 240, 165, 40 };
+     botonModoCPU = { centroX + 10,  240, 165, 40 };
+     cajaNombre1  = { centroX - 175, 330, 350, 42 };
+     cajaNombre2  = { centroX - 175, 415, 350, 42 };
+     botonEmpezar = { centroX - 100, 505, 200, 46 };
+
+     botonMenu      = { (float)(anchoVentana - 295), 75, 75, 30 };
+     botonPista     = { (float)(anchoVentana - 210), 75, 80, 30 };
+     botonReiniciar = { (float)(anchoVentana - 120), 75, 96, 30 };
         reiniciar();
     }
 
@@ -983,6 +1149,7 @@ public:
         turnoActual = 1;
         juegoTerminado = false;
         mostrarPista = false;
+        tiempoEsperaCPU = 0.0f;
         ultimaFilaJugada = -1;
         ultimaColumnaJugada = -1;
         mensajeEstado = "Haz clic en una casilla marcada";
@@ -1008,7 +1175,7 @@ public:
     }
 
     void iniciar() {
-        SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT); // bordes suaves (antialiasing)
+        SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
         InitWindow(anchoVentana, altoVentana, "Othello - Proyecto Final Programacion I");
         SetTargetFPS(60);
 
